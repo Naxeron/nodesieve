@@ -26,10 +26,12 @@ def test_parser_defaults_and_overrides():
 
     args = build_parser().parse_args([
         "check", "--workers", "64", "--tcp-workers", "256", "--countries", "US,GB,DE",
+        "--services", "openai,claude", "--services", "https://example.com",
         "--speedtest-timeout", "15", "--rank-by", "location", "--output-dir", "out",
     ])
-    assert (args.workers, args.tcp_workers, args.allowed_countries, args.speedtest_timeout,
-            args.rank_by, args.routing_output_dir) == ("64", 256, "US,GB,DE", 15, "location", "out")
+    assert (args.workers, args.tcp_workers, args.allowed_countries, args.required_services,
+            args.speedtest_timeout, args.rank_by, args.routing_output_dir) == (
+        "64", 256, "US,GB,DE", ["openai,claude", "https://example.com"], 15, "location", "out")
 
 
 @pytest.mark.parametrize("argv", [
@@ -93,6 +95,9 @@ def test_subscription_management_flags(tmp_path):
     ["--remove-sub", "1", "--dry-run"],
     ["config", "--dry-run"],
     ["--show-config", "--dry-run"],
+    ["--list-services", "--dry-run"],
+    ["--services", "not-a-service"],
+    ["--services", "ftp://example.com"],
     ["--workers", "0"], ["--workers", "-5"], ["--workers", "invalid"],
     ["--tcp-workers", "0"], ["--tcp-workers", "-10"],
     ["--speedtest-timeout", "0"], ["--speedtest-timeout", "-3"],
@@ -134,3 +139,29 @@ def test_unknown_routing_settings_refused_before_running(tmp_path):
             with patch("nodesieve.ui.cli.VPNDashboard") as dash:
                 assert _run_exit(["--config-file", str(cfg), *argv]) == 1
                 dash.assert_not_called()
+
+
+def test_cli_services_override_clear_and_list_services(tmp_path):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"required_services": ["openai"]}))
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash, patch("sys.stdout", new_callable=io.StringIO) as out:
+        assert _run_exit(["--list-services"]) == 0
+    dash.assert_not_called()
+    assert "openai" in out.getvalue() and "google-search" in out.getvalue()
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash, patch("sys.stdout", new_callable=io.StringIO) as out:
+        assert _run_exit(["--config-file", str(cfg), "config", "--services", "ChatGPT,claude,https://example.com"]) == 0
+    dash.assert_not_called()
+    assert json.loads(out.getvalue())["required_services"] == ["openai", "claude", "https://example.com"]
+    assert json.loads(cfg.read_text())["required_services"] == ["openai"]
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash:
+        dash.return_value.run_pipeline_async = AsyncMock(return_value=True)
+        main(["--config-file", str(cfg), "check", "--services", ""])
+    assert dash.call_args.kwargs["config"]["required_services"] == []
+
+    cfg.write_text(json.dumps({"required_services": ["bogus"]}))
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash:
+        assert _run_exit(["--config-file", str(cfg), "check"]) == 1
+        dash.assert_not_called()

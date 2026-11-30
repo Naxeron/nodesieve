@@ -11,6 +11,7 @@ from nodesieve.config import ConfigManager
 from nodesieve.constants import CRASHED_LOG_FILE, DEFAULT_CONFIG, PROJECT_ROOT
 from nodesieve.logging import log
 from nodesieve.routing import normalize_routing
+from nodesieve.services import format_service_list, normalize_services
 from nodesieve.ui.dashboard import VPNDashboard
 
 
@@ -35,6 +36,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("--tcp-workers", dest="tcp_workers", type=int, help="Concurrent TCP ping workers.")
     add("-c", "--countries", "--allowed-countries", dest="allowed_countries",
         help="Comma-separated exit country codes to allow (e.g. 'US,DE'). Blank for all.")
+    add("--services", "--required-services", dest="required_services", action="append",
+        help="Comma-separated services each node must reach (e.g. 'openai,claude,https://example.com'). Blank for none; see --list-services.")
+    add("--list-services", action="store_true", help="List built-in service checks and exit.")
     add("--speedtest-timeout", dest="speedtest_timeout", type=int, help="Per-node speedtest timeout in seconds.")
     add("--min-speed-percent", type=float, metavar="PERCENT",
         help=f"Minimum speed as percentage of fastest node (0-100, default {DEFAULT_CONFIG['min_speed_percent']}).")
@@ -50,17 +54,26 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.add_sub is not None and args.remove_sub is not None:
+        _die("Conflicting options: Cannot specify both --add-sub and --remove-sub simultaneously.")
+    managing = (
+        args.action == "config"
+        or args.show_config
+        or args.list_services
+        or args.add_sub is not None
+        or args.remove_sub is not None
+    )
+    if args.dry_run and managing:
+        _die("--dry-run is an option of 'check'.")
+    if args.list_services:
+        print(format_service_list())
+        sys.exit(0)
+
     cfg_path = args.config_file or ConfigManager.default_path(PROJECT_ROOT)
     try:
         config = ConfigManager.load(cfg_path)
     except ValueError as exc:
         _die(f"Invalid configuration: {exc}")
-
-    if args.add_sub is not None and args.remove_sub is not None:
-        _die("Conflicting options: Cannot specify both --add-sub and --remove-sub simultaneously.")
-    managing = args.action == "config" or args.show_config or args.add_sub is not None or args.remove_sub is not None
-    if args.dry_run and managing:
-        _die("--dry-run is an option of 'check'.")
 
     if args.rank_by is not None:
         config["routing"]["enabled"] = args.rank_by == "location"
@@ -102,6 +115,13 @@ def main(argv: Optional[List[str]] = None) -> None:
         ConfigManager.save(config, cfg_path)
         log.info(f"[+] Removed subscription: {removed}")
         sys.exit(0)
+
+    if args.required_services is not None:
+        raw_services = [item.strip() for chunk in args.required_services for item in chunk.split(",") if item.strip()]
+        try:
+            config["required_services"] = normalize_services(raw_services)
+        except ValueError as exc:
+            _die(str(exc))
 
     if args.show_config or args.action == "config":
         print(json.dumps(config, indent=4, ensure_ascii=False))

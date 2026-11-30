@@ -240,3 +240,34 @@ def test_routing_pipeline_writes_report_and_feed_and_keeps_feed_on_failure(tmp_p
     assert not run_scan([(first, 5, first)], {first: {"location": location({"RU": 3}), "latency_ms": 5}})
     assert (feed_directory(cfg) / LINKS_NAME).read_text().splitlines() == [first, hy2]
     assert not json.loads((tmp_path / "routing-report.json").read_text())["ready"]
+
+
+def test_routing_pipeline_excludes_service_dropped_nodes_and_redacts_custom_url(tmp_path):
+    cfg = {
+        "routing": normalize_routing({"enabled": True}),
+        "routing_output_dir": str(tmp_path),
+        "required_services": ["https://secret-internal.example/token123"],
+    }
+    good = "vless://12345678-1234-1234-1234-123456789012@good.example:443?security=tls#good"
+    blocked_svc = "vless://12345678-1234-1234-1234-123456789012@blocked.example:443?security=tls#blocked"
+    meta = {
+        good: {"location": location({"DE": 4}), "latency_ms": 5, "services": {"ok": True, "failed": [], "results": {}}},
+        blocked_svc: {
+            "dropped": True,
+            "reason": "Service unavailable: https://secret-internal.example/token123 (access denied (403))",
+            "location": location({"DE": 6}),
+            "services": {"ok": False, "failed": [{"service": "https://secret-internal.example/token123", "reason": "access denied (403)"}], "results": {}},
+        },
+    }
+
+    dash = VPNDashboard(cfg)
+    with patch.object(dash, "fetch_and_verify_candidates_async", AsyncMock(return_value=([(good, 5, good)], MagicMock(node_metadata=meta)))):
+        assert asyncio.run(dash.run_pipeline_async())
+
+    links = (feed_directory(cfg) / LINKS_NAME).read_text().splitlines()
+    assert links == [good]
+    report_text = (tmp_path / "routing-report.json").read_text()
+    report = json.loads(report_text)
+    assert len(report["main"]["eligible"]) == 1
+    assert [e["reason"] for e in report["main"]["excluded"]] == ["Required service is unavailable or blocked"]
+    assert "secret-internal.example" not in report_text and "token123" not in report_text

@@ -92,6 +92,8 @@ class VPNDashboard:
         core = setup_core(self.config)
         log.info(f"[*] Candidates for the exit IP check: {total}")
         log.info(f"[*] System has {free_mem:.0f}MB free memory. HTTP workers set to {self.config['workers']}.")
+        if required_services := self.config.get("required_services"):
+            log.info(f"[*] Required services filter: {', '.join(required_services)}")
         log.info(f"[*] Starting concurrent IP checks with {num_workers} workers, through up to {instances} "
                  f"{core.display} instances of {per_inst} nodes each...\n")
 

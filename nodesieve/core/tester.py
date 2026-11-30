@@ -20,6 +20,7 @@ from nodesieve.parsers.base import (
     is_header_node,
 )
 from nodesieve.routing import main_policy_failure, normalize_routing
+from nodesieve.services import GeminiRegionCache, normalize_services, probe_services
 
 TRACE_URL_IPV4 = "https://1.1.1.1/cdn-cgi/trace"
 TRACE_URL_IPV6 = "https://[2606:4700:4700::1111]/cdn-cgi/trace"
@@ -90,10 +91,12 @@ class NodeTester:
         self.config = config
         if self.config.get("routing", {}).get("enabled", False):
             self.config["routing"] = normalize_routing(self.config["routing"])
+        self.required_services = normalize_services(self.config.get("required_services"))
         self.total_nodes = total_nodes
         self.real_ip = real_ip
         self.node_metadata: dict = {}
         self._location_semaphore = asyncio.Semaphore(6)
+        self._gemini_region_cache = GeminiRegionCache()
 
     @staticmethod
     def _is_header_node(node: str) -> bool:
@@ -177,6 +180,13 @@ class NodeTester:
         async with self._location_semaphore:
             return await probe_location(f"http://127.0.0.1:{base_port}", families=families, real_ip=self.real_ip)
 
+    async def check_services(self, base_port: int, services: Sequence[str]) -> dict:
+        return await probe_services(
+            f"http://127.0.0.1:{base_port}",
+            services,
+            region_cache=self._gemini_region_cache,
+        )
+
     async def test_node_full(
         self, idx: int, node: str, endpoint: Optional[NodeEndpoint] = None,
     ) -> Optional[Tuple[str, float, str]]:
@@ -258,6 +268,22 @@ class NodeTester:
                         await drop(reason, reason, country_code=country_code)
                         return None
 
+                service_check = None
+                if self.required_services:
+                    service_check = await self.check_services(runner.port, self.required_services)
+                    if not service_check.get("ok"):
+                        failed = service_check.get("failed") or []
+                        if failed:
+                            summary = ", ".join(
+                                f"{item['service']} ({item['reason']})" if item.get("reason") else item["service"]
+                                for item in failed
+                            )
+                            reason = f"Service unavailable: {summary}"
+                        else:
+                            reason = "Service check failed"
+                        await drop(reason, reason, country_code=country_code, location=location, services=service_check)
+                        return None
+
             country_name = await GeolocationService.get_country_name(country_code)
             ips = list(dict.fromkeys(ip for ip in (ipv4_ip, ipv6_ip) if ip))
             new_name = format_descriptive_node_name(node, country_code, country_name, " | ".join(ips))
@@ -267,6 +293,8 @@ class NodeTester:
             supported_node = f"{node.split('#', 1)[0]}#{urllib.parse.quote(new_name)}"
             meta = {"country_code": country_code, "country_name": country_name,
                     "latency_ms": latency, "location": location}
+            if service_check is not None:
+                meta["services"] = service_check
             self.node_metadata[node] = self.node_metadata[original_node] = self.node_metadata[supported_node] = meta
             safe_print(f"[*] Node {idx}/{self.total_nodes} -> {new_name}")
             return supported_node, latency, node

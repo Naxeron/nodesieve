@@ -225,3 +225,78 @@ def test_full_check_reports_specific_drop_diagnostics(capsys):
     ):
         res, reason, out = asyncio.run(run_case(node, status, err))
         assert res is None and reason == expected and f"Dropped ({expected})" in out
+
+
+def test_full_check_service_filtering_in_speed_and_location_modes():
+    node = "vless://uuid@198.51.100.7:443#Primary"
+
+    async def run_speed(traces, service_res):
+        tester = NodeTester({"allowed_countries": ["US"], "required_services": ["ChatGPT", "claude"]}, total_nodes=1)
+        runner = AsyncMock(proxy_url="http://127.0.0.1:12345", port=12345)
+        with patch("nodesieve.core.tester.CoreRunner", return_value=_Ctx(runner)), \
+                patch.object(tester, "_fetch_ip", new=AsyncMock(side_effect=list(traces))), \
+                patch.object(tester, "check_services", new=AsyncMock(return_value=service_res)) as check_svc, \
+                patch("nodesieve.core.tester.GeolocationService.get_country_name", new=AsyncMock(return_value="United States")):
+            res = await tester.test_node_full(1, node)
+        return res, tester, check_svc, runner
+
+    # Passing services keeps node and records metadata.
+    ok_svc = {"ok": True, "failed": [], "results": {"openai": {"ok": True, "reason": None}, "claude": {"ok": True, "reason": None}}}
+    res, tester, check_svc, _ = asyncio.run(run_speed([("203.0.113.10", "US", 25.0), (None, None, 99999.0)], ok_svc))
+    assert res is not None and tester.node_metadata[res[0]]["services"] == ok_svc
+    check_svc.assert_awaited_once_with(12345, ["openai", "claude"])
+
+    # Failing service drops node with clear reason and verifies Xray is still alive.
+    bad_svc = {"ok": False, "failed": [{"service": "openai", "reason": "region blocked"}], "results": {}}
+    res, tester, check_svc, runner = asyncio.run(run_speed([("203.0.113.10", "US", 25.0), (None, None, 99999.0)], bad_svc))
+    assert res is None
+    assert tester.node_metadata[node]["dropped"] is True
+    assert tester.node_metadata[node]["reason"] == "Service unavailable: openai (region blocked)"
+    assert tester.node_metadata[node]["services"] == bad_svc
+    runner.ensure_alive.assert_awaited()
+
+    # Country failure skips service probing completely.
+    res, tester, check_svc, _ = asyncio.run(run_speed([("203.0.113.10", "RU", 25.0), (None, None, 99999.0)], ok_svc))
+    assert res is None and tester.node_metadata[node]["reason"] == "Geo-blocked region (RU)"
+    check_svc.assert_not_awaited()
+
+    # Location mode runs service checks after GeoIP consensus passes and skips when GeoIP fails.
+    good_loc = {
+        "source": "geoip", "status": "ok", "country": "DE", "score": 1.0, "votes": 3, "total": 3,
+        "counts": {"DE": 3}, "tested_families": ["ipv4"], "ip_leak": False,
+        "families": {"ipv4": {"country": "DE", "score": 1.0, "votes": 3, "total": 3, "counts": {"DE": 3}}},
+    }
+    bad_loc = {
+        "source": "geoip", "status": "ok", "country": "RU", "score": 1.0, "votes": 3, "total": 3,
+        "counts": {"RU": 3}, "tested_families": ["ipv4"], "ip_leak": False,
+        "families": {"ipv4": {"country": "RU", "score": 1.0, "votes": 3, "total": 3, "counts": {"RU": 3}}},
+    }
+
+    async def run_location(loc, service_res):
+        tester = NodeTester({"routing": {"enabled": True}, "required_services": ["openai"]}, total_nodes=1)
+        runner = AsyncMock(proxy_url="http://127.0.0.1:23456", port=23456)
+        with patch("nodesieve.core.tester.CoreRunner", return_value=_Ctx(runner)), \
+                patch.object(tester, "_fetch_ip", new=AsyncMock(return_value=("203.0.113.10", "DE", 15.0))), \
+                patch.object(tester, "fetch_location", new=AsyncMock(return_value=loc)), \
+                patch.object(tester, "check_services", new=AsyncMock(return_value=service_res)) as check_svc, \
+                patch("nodesieve.core.tester.GeolocationService.get_country_name", new=AsyncMock(return_value="Germany")):
+            res = await tester.test_node_full(1, node)
+        return res, tester, check_svc
+
+    res, tester, check_svc = asyncio.run(run_location(good_loc, bad_svc))
+    assert res is None
+    assert tester.node_metadata[node]["dropped"] is True
+    assert tester.node_metadata[node]["location"] == good_loc
+    assert tester.node_metadata[node]["reason"] == "Service unavailable: openai (region blocked)"
+    check_svc.assert_awaited_once_with(23456, ["openai"])
+
+    res, tester, check_svc = asyncio.run(run_location(bad_loc, ok_svc))
+    assert res is None
+    check_svc.assert_not_awaited()
+
+
+def test_check_services_routes_through_node_listener_with_shared_cache():
+    tester = NodeTester({"required_services": ["gemini"]}, total_nodes=1)
+    with patch("nodesieve.core.tester.probe_services", new=AsyncMock(return_value={"ok": True, "failed": [], "results": {}})) as probe_:
+        asyncio.run(tester.check_services(23456, ["gemini"]))
+    probe_.assert_awaited_once_with("http://127.0.0.1:23456", ["gemini"], region_cache=tester._gemini_region_cache)

@@ -1,6 +1,6 @@
 # nodesieve
 
-Checks VPN proxy subscriptions (VLESS, Trojan, Shadowsocks, Hysteria 2) through local Xray instances, filters out dead nodes, IP leaks, and blocked exit countries, and publishes the working nodes as a subscription feed.
+Checks VPN proxy subscriptions (VLESS, Trojan, Shadowsocks, Hysteria 2) through local Xray instances, filters out dead nodes, IP leaks, blocked exit countries, and nodes blocked by chosen services, and publishes the working nodes as a subscription feed.
 
 Runs on an **OpenWrt router**, a regular computer, or **Termux (Android)**. See [PROJECT.md](PROJECT.md) for architecture details.
 
@@ -72,7 +72,7 @@ DNS automatically uses Android's resolver, and concurrency is capped at 64 nodes
 
 1. **Fetch & cache** — downloads subscriptions (falling back to the last good copy in `sub_cache/` if a fetch fails).
 2. **Reachability** — fast TCP ping filter (Hysteria 2 skips TCP and goes straight to QUIC in Xray).
-3. **Exit IP & country check** — tests nodes in batches of up to 32 per local Xray instance, dropping dead nodes and real-IP leaks.
+3. **Exit IP, country & service check** — tests nodes in batches of up to 32 per local Xray instance, dropping dead nodes, real-IP leaks, disallowed countries, and (when configured via `--services` / `required_services`) nodes blocked by required services.
 4. **Rank & publish** — writes the feed atomically; if a scan finds nothing, the previous feed stays untouched.
 
 ### Ranking mode (`--rank-by`)
@@ -94,6 +94,8 @@ Settings live in `nodesieve_config.json` (git-ignored; inspect with `--show-conf
 | `links-base64.txt` | Base64-encoded `links.txt` | Clients requiring base64 |
 
 Useful config keys:
+- `allowed_countries` — list of allowed two-letter exit country codes in speed mode (CLI: `--countries US,DE`).
+- `required_services` — list of built-in service names (e.g. `openai`, `claude`, `gemini`, `google-search`, `netflix`, `spotify`, `disney-plus`, `reddit`, `youtube-premium`) and/or custom `http(s)://` URLs each node must reach without blocking in both speed and location modes (CLI: `--services openai,claude,https://example.com`; run `--list-services` for all built-in checks).
 - `feed_dir` — output directory (default `feed/`; writes `0644` when world-traversable for `uhttpd`, otherwise `0600`).
 - `feed_formats` — subset of `["links", "base64"]` to write.
 - `feed_command` — shell command run after a scan changes the feed's ordered servers (skipped on `--dry-run` or when server order is unchanged).
@@ -106,4 +108,4 @@ pip install pytest
 python -m pytest
 ```
 
-GeoIP provider checks are adapted from [ipregion](https://github.com/vernette/ipregion) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [TEST_INFRA.md](TEST_INFRA.md).
+GeoIP and built-in service checks are adapted from [ipregion](https://github.com/vernette/ipregion) (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [TEST_INFRA.md](TEST_INFRA.md).

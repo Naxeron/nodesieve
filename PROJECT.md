@@ -2,10 +2,10 @@
 
 ## Architecture
 
-`nodesieve` qualifies proxy nodes by their exit IP alone — no individual website is
-probed — and publishes the working ones as a subscription feed. On OpenWrt the checks
-run directly on the router through its own connection. The same pipeline runs locally
-on a computer or in Termux on Android.
+`nodesieve` qualifies proxy nodes by their exit IP (and optionally by service availability
+probes when `required_services` / `--services` is configured) and publishes the working
+ones as a subscription feed. On OpenWrt the checks run directly on the router through its
+own connection. The same pipeline runs locally on a computer or in Termux on Android.
 
 ```
 [Raw Subscriptions] (failed or empty download falls back to last good copy in sub_cache/)
@@ -18,7 +18,8 @@ on a computer or in Termux on Android.
        ├── Exit IPv4/IPv6, country and latency via Cloudflare trace
        ├── Drop: no outbound connectivity, exit IP equal to host's real IP (leak)
        ├── Speed mode: reject RU/BY/CN/IR/KP/SY/CU exits, apply allowed_countries
-       └── Location mode: GeoIP consensus of 14 providers per IP family (location.py) against routing.main
+       ├── Location mode: GeoIP consensus of 14 providers per IP family (location.py) against routing.main
+       └── Optional service filter (both modes): probe required_services through node proxy (services.py); drop on block/failure
        │
        ├──────────────► Location mode: select_main_pool + write_routing_report -> every qualifying node,
        │                ranked by agreement, votes, latency; steer-output/routing-report.json (redacted)
@@ -40,6 +41,7 @@ on a computer or in Termux on Android.
 - `test_node_full(idx, node, endpoint=None) -> Optional[Tuple[str, float, str]]`: Phase 1 exit IP, leak, and country/GeoIP check through `endpoint` (shared Xray) or a single-node `CoreRunner`. Calls `ensure_alive()` before attributing failures to a node, raising `CoreInstanceLost(retry=True)` when a shared instance exited.
 - `speedtest_node(idx, node, timeout, endpoint=None) -> Optional[Tuple[str, float]]`: Phase 2 sustained throughput check returning `(relabelled_node, bytes_per_second)`.
 - `fetch_location(base_port, ipv4_ip, ipv6_ip) -> dict`: Runs `location.probe_location` through the node's listener (up to 6 nodes concurrently).
+- `check_services(base_port, services) -> dict`: Runs `services.probe_services` through the node's listener with a scan-scoped `GeminiRegionCache`.
 
 ### `batch.py` / `xray.py` / `limits.py`
 - `XrayCore` (`core/xray.py`): binary download with release SHA-256 verification, outbound conversion (`parsers.xray.node_url_to_xray_outbound`), batch config rendering (`render_xray_config` with per-listener routing rules, blackhole fallback, and Android `dns.hosts`), and failure log parsing (`refused`, `busy`, `detail`).
@@ -47,9 +49,10 @@ on a computer or in Termux on Android.
 - `CoreRunner` / `run_in_batches`: runs per-node checks through shared `CoreBatch` instances (`ResourceLimits.core_instances`), retrying jobs lost to a shared crash individually.
 - `ResourceLimits` (`core/limits.py`): budgets `mem_per_worker` (8 MB) per node and `CORE_INSTANCE_MB` (24 MB) per instance above 500 MB reserve, capped at 256 workers (64 on Android).
 
-### `location.py` & `routing.py`
+### `location.py`, `services.py` & `routing.py`
 - `probe_location(proxy, families, real_ip, timeout=60, client=None) -> dict`: discovers per-family exit IPs and queries 14 GeoIP providers (13 `LOOKUPS` + Cloudflare trace) through `proxy`.
-- `normalize_routing`, `main_policy_failure`, `select_main_pool`, `write_routing_report`: validates `routing` policy, ranks qualifying nodes by agreement, report count, and latency, and writes a credential-redacted JSON report.
+- `normalize_services`, `resolve_service`, `format_service_list`, `probe_services(proxy, services, timeout=15, client=None, region_cache=None) -> dict`: validates built-in service names/aliases and custom `http(s)://` URLs, probes them fail-fast through `proxy`, and reports any blocking/failing service.
+- `normalize_routing`, `main_policy_failure`, `select_main_pool`, `write_routing_report`: validates `routing` policy, ranks qualifying nodes by agreement, votes, and latency, excludes service-dropped nodes with redacted reasons, and writes a credential-redacted JSON report.
 
 ### `feed.py`
 - `write_feed(nodes, config)`: atomically writes configured `feed_formats` (`links.txt`, `links-base64.txt`) when bytes or permissions changed (`0600`, or `0644` when directory is world-traversable for `uhttpd`).
@@ -68,6 +71,7 @@ nodesieve/
 ├── location.py          # 14-provider GeoIP consensus through a node's proxy
 ├── logging.py           # Logging, progress bar, error tracking, free memory
 ├── routing.py           # Main-pool location policy, ranking, redacted Steer report
+├── services.py          # Built-in service & custom URL availability probes through node proxy
 ├── core/
 │   ├── batch.py         # Local Xray batches, PortManager, CoreRunner, run_in_batches
 │   ├── fetcher.py       # Subscription download, decoding, and fallback cache

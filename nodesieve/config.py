@@ -55,8 +55,10 @@ class ConfigManager:
     @classmethod
     def _normalize_config(cls, config: Dict[str, Any]) -> None:
         from nodesieve.routing import normalize_routing
+        from nodesieve.services import normalize_services
 
         config["routing"] = normalize_routing(config.get("routing"))
+        config["required_services"] = normalize_services(config.get("required_services"))
         if not isinstance(config.get("subscriptions"), list):
             config["subscriptions"] = []
         allowed = config.get("allowed_countries", [])

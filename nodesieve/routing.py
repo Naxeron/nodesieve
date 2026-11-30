@@ -32,6 +32,7 @@ DEFAULT_ROUTING = {
 
 _REASON_LABELS = (
     (("ip leak",), "Location probe detected an IP leak"),
+    (("service unavailable", "service check", "required service"), "Required service is unavailable or blocked"),
     (("excluded", "not allowed", "not permitted", "outside allowlist"), "Location country is excluded or not allowed"),
     (("agreement", "score"), "Location agreement is below the required threshold"),
     (("votes", "reports"), "Too few valid location reports"),
@@ -168,6 +169,12 @@ def select_main_pool(candidates, metadata: dict, routing) -> dict:
         meta = metadata.get(node, metadata.get(original, {}))
         evidence = copy.deepcopy(meta.get("location", {}))
         reason = main_policy_failure(policy, evidence)
+        if not reason:
+            services = meta.get("services")
+            if isinstance(services, dict) and not services.get("ok", True):
+                reason = meta.get("reason") or "Required service unavailable"
+            elif meta.get("dropped"):
+                reason = meta.get("reason") or "Node dropped during verification"
         if not reason and node.partition("://")[0].lower() not in SHARE_SCHEMES:
             reason = "Proxy URI is unsupported by this exporter"
         if reason:

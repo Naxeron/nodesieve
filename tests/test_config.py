@@ -15,11 +15,18 @@ def test_load_default_and_round_trip(tmp_path):
 
     cfg_file = str(tmp_path / "config.json")
     ConfigManager.save({"subscriptions": ["https://example.com/sub.txt"], "tcp_workers": 256,
-                        "allowed_countries": ["us", "de"]}, cfg_file)
+                        "allowed_countries": ["us", "de"],
+                        "required_services": ["ChatGPT", "anthropic", "https://example.com/ok"]}, cfg_file)
     loaded = ConfigManager.load(cfg_file)
     assert loaded["subscriptions"] == ["https://example.com/sub.txt"]
     assert loaded["tcp_workers"] == 256
     assert loaded["allowed_countries"] == ["US", "DE"]
+    assert loaded["required_services"] == ["openai", "claude", "https://example.com/ok"]
+
+    bad_svc = tmp_path / "bad_services.json"
+    bad_svc.write_text('{"required_services": ["not-a-service"]}')
+    with pytest.raises(ValueError, match="Unknown service"):
+        ConfigManager.load(str(bad_svc))
 
 
 @pytest.mark.parametrize("raw,expected", [

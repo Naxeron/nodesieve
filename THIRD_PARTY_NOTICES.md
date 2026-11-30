@@ -2,11 +2,11 @@
 
 ## ipregion
 
-The location checks in `nodesieve/location.py` ask the GeoIP providers of the "geoip"
-group of [ipregion](https://github.com/vernette/ipregion) by vernette, the way ipregion
-asks them: the providers, their addresses and request headers, the demo keys and token
-flows, how the exit address is found, and which answers count. They are adapted from
-ipregion's commit
+The location checks in `nodesieve/location.py` and the built-in service probes in
+`nodesieve/services.py` adapt checks from the "geoip", "availability", "ai", and
+"platforms" groups of [ipregion](https://github.com/vernette/ipregion) by vernette:
+the endpoints, request headers, response markers, exit address discovery, and verdict
+rules. They are adapted from ipregion's commit
 [`d431acf`](https://github.com/vernette/ipregion/commit/d431acfdb8146a0d970ff0bb1c23db965b4e4495)
 (2026-11-16), which nodesieve ran unmodified as `ipregion.sh` before. ipregion is
 distributed under the MIT License:
