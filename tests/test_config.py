@@ -12,21 +12,31 @@ def test_load_default_and_round_trip(tmp_path):
     cfg = ConfigManager.load(str(tmp_path / "missing.json"))
     assert cfg["tcp_workers"] == DEFAULT_CONFIG["tcp_workers"]
     assert cfg["speedtest_timeout"] == DEFAULT_CONFIG["speedtest_timeout"]
+    assert cfg["excluded_emojis"] == []
 
     cfg_file = str(tmp_path / "config.json")
     ConfigManager.save({"subscriptions": ["https://example.com/sub.txt"], "tcp_workers": 256,
                         "allowed_countries": ["us", "de"],
-                        "required_services": ["ChatGPT", "anthropic", "https://example.com/ok"]}, cfg_file)
+                        "required_services": ["ChatGPT", "anthropic", "https://example.com/ok"],
+                        "excluded_emojis": ["⭐", "⭐️", "🔥"]}, cfg_file)
+    assert "⭐" in Path(cfg_file).read_text(encoding="utf-8")
     loaded = ConfigManager.load(cfg_file)
     assert loaded["subscriptions"] == ["https://example.com/sub.txt"]
     assert loaded["tcp_workers"] == 256
     assert loaded["allowed_countries"] == ["US", "DE"]
     assert loaded["required_services"] == ["openai", "claude", "https://example.com/ok"]
+    assert loaded["excluded_emojis"] == ["⭐", "🔥"]
 
     bad_svc = tmp_path / "bad_services.json"
     bad_svc.write_text('{"required_services": ["not-a-service"]}')
     with pytest.raises(ValueError, match="Unknown service"):
         ConfigManager.load(str(bad_svc))
+
+    for bad_payload in ('{"excluded_emojis": ["star"]}', '{"excluded_emojis": "⭐"}'):
+        bad_emoji = tmp_path / "bad_emoji.json"
+        bad_emoji.write_text(bad_payload, encoding="utf-8")
+        with pytest.raises(ValueError, match="excluded"):
+            ConfigManager.load(str(bad_emoji))
 
 
 @pytest.mark.parametrize("raw,expected", [

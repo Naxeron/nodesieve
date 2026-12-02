@@ -66,6 +66,32 @@ def test_tcp_ping_rejects_headers_and_invalid_uris():
     assert asyncio.run(t.async_check_tcp_node("invalid://node")) is None
 
 
+def test_excluded_emojis_filtered_before_tcp_and_xray_but_not_speedtest(monkeypatch):
+    connect = AsyncMock()
+    monkeypatch.setattr(asyncio, "open_connection", connect)
+    t = _tester(excluded_emojis=["⭐", "⚡"])
+    star_vless = "vless://uuid@1.2.3.4:443#%E2%AD%90%EF%B8%8F%20VIP"
+    star_hy2 = "hy2://pw@1.2.3.4:443/#⭐%20Hy2"
+    plain_hy2 = "hy2://pw@1.2.3.4:443/#Plain"
+
+    assert asyncio.run(t.async_check_tcp_node(star_vless)) is None
+    assert asyncio.run(t.async_check_tcp_node(star_hy2)) is None
+    assert asyncio.run(t.async_check_tcp_node(plain_hy2)) == plain_hy2
+    connect.assert_not_called()
+
+    assert t.check_link(star_vless) is None
+    assert t.check_link(star_hy2) is None
+    assert t.check_link(plain_hy2) == plain_hy2
+
+    with patch("nodesieve.core.tester.CoreRunner") as runner:
+        assert asyncio.run(t.test_node_full(1, star_vless)) is None
+        runner.assert_not_called()
+
+    # Phase 2 speedtest_link runs on already-verified renamed nodes (which may include ⚡ or flags).
+    renamed = "vless://uuid@1.2.3.4:443#[VLESS:%20Plain]%20%F0%9F%87%BA%F0%9F%87%B8%20United-States%20%7C%20%E2%9A%A1%2015.0%20MB/s"
+    assert t.speedtest_link(renamed) == renamed
+
+
 def test_fetch_ip_ipv4_ipv6_fidelity_and_retry():
     t = _tester()
 

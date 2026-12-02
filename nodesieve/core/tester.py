@@ -17,7 +17,9 @@ from nodesieve.parsers.base import (
     extract_node_protocol,
     format_descriptive_node_name,
     get_node_name,
+    has_excluded_emoji,
     is_header_node,
+    normalize_excluded_emojis,
 )
 from nodesieve.routing import main_policy_failure, normalize_routing
 from nodesieve.services import GeminiRegionCache, normalize_services, probe_services
@@ -92,6 +94,7 @@ class NodeTester:
         if self.config.get("routing", {}).get("enabled", False):
             self.config["routing"] = normalize_routing(self.config["routing"])
         self.required_services = normalize_services(self.config.get("required_services"))
+        self.excluded_emojis = normalize_excluded_emojis(self.config.get("excluded_emojis"))
         self.total_nodes = total_nodes
         self.real_ip = real_ip
         self.node_metadata: dict = {}
@@ -102,6 +105,9 @@ class NodeTester:
     def _is_header_node(node: str) -> bool:
         return is_header_node(node)
 
+    def _is_excluded_node(self, node: str) -> bool:
+        return self._is_header_node(node) or has_excluded_emoji(node, self.excluded_emojis)
+
     @staticmethod
     def _as_checked(node: str) -> str:
         return re.sub(r"encryption=[^&#]+", "encryption=none", node) if node.startswith("vless://") else node
@@ -109,7 +115,7 @@ class NodeTester:
     def check_link(self, node: str) -> Optional[str]:
         """Link to serve for the Phase 1 IP check, or None if filtered out before Xray."""
         node = self._as_checked(node)
-        if self._is_header_node(node):
+        if self._is_excluded_node(node):
             return None
         host, port = extract_host_port(node)
         return node if host and port else None
@@ -121,7 +127,7 @@ class NodeTester:
 
     async def async_check_tcp_node(self, node: str, timeout: float = 1.5) -> Optional[str]:
         """Phase 0 TCP reachability filter; valid Hysteria 2 nodes proceed directly to QUIC."""
-        if self._is_header_node(node):
+        if self._is_excluded_node(node):
             return None
         host, port = extract_host_port(node)
         if not host or not port:

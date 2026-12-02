@@ -200,3 +200,43 @@ def test_steer_check_publishes_ranked_main_pool(tmp_path):
         assert asyncio.run(dashboard.run_pipeline_async())
     assert read(tmp_path, LINKS_NAME) == f"{fast}\n{slow}\n"
     assert json.loads((tmp_path / "steer" / "routing-report.json").read_text())["ready"]
+
+
+def test_write_feed_strips_ip_literal_sni_from_vless_reality_only(tmp_path):
+    pbk = "m6US_Wo7oYwRvmXWu2_bMRST1FB_rVcPpW3TqZX5_xY"
+    ipv4_reality = (
+        "vless://11111111-1111-4111-8111-111111111111@198.51.100.10:443"
+        f"?encryption=none&flow=xtls-rprx-vision&type=tcp&security=reality&sni=104.230.76.181"
+        f"&fp=hellofirefox_120&pbk={pbk}&spx=%2F3e684a04#Spain"
+    )
+    ipv4_reality_dup = (
+        "vless://11111111-1111-4111-8111-111111111111@198.51.100.10:443"
+        f"?encryption=none&flow=xtls-rprx-vision&type=tcp&security=reality"
+        f"&fp=hellofirefox_120&pbk={pbk}&spx=%2F3e684a04#SpainDup"
+    )
+    ipv6_first = f"VLESS://11111111-1111-4111-8111-111111111111@198.51.100.11:443?sni=2001%3Adb8%3A%3A1&security=Reality&pbk={pbk}#V6Encoded"
+    ipv6_bracketed = f"vless://11111111-1111-4111-8111-111111111111@198.51.100.12:443?security=reality&pbk={pbk}&sni=%5B2001%3Adb8%3A%3A2%5D#V6Bracket"
+    ipv6_raw = f"vless://11111111-1111-4111-8111-111111111111@198.51.100.13:443?security=reality&sni=2001:db8::3&pbk={pbk}"
+    domain_reality = f"vless://11111111-1111-4111-8111-111111111111@198.51.100.14:443?security=reality&sni=104.230.76.181.nip.io&pbk={pbk}#Domain"
+    tls_ip_sni = "vless://11111111-1111-4111-8111-111111111111@198.51.100.15:443?type=ws&security=tls&sni=194.55.239.150&vcn=cert.example#TLS"
+    trojan_ip_sni = f"trojan://secret@198.51.100.16:443?security=reality&sni=104.230.76.181&pbk={pbk}#Trojan"
+    hy2_ip_sni = "hysteria2://secret@198.51.100.17:443?sni=104.230.76.181#Hy2"
+
+    result = write_feed(
+        [ipv4_reality, ipv4_reality_dup, ipv6_first, ipv6_bracketed, ipv6_raw, domain_reality, tls_ip_sni, trojan_ip_sni, hy2_ip_sni],
+        feed_config(tmp_path),
+    )
+    expected = [
+        ipv4_reality.replace("&sni=104.230.76.181", ""),
+        f"VLESS://11111111-1111-4111-8111-111111111111@198.51.100.11:443?security=Reality&pbk={pbk}#V6Encoded",
+        f"vless://11111111-1111-4111-8111-111111111111@198.51.100.12:443?security=reality&pbk={pbk}#V6Bracket",
+        f"vless://11111111-1111-4111-8111-111111111111@198.51.100.13:443?security=reality&pbk={pbk}",
+        domain_reality,
+        tls_ip_sni,
+        trojan_ip_sni,
+        hy2_ip_sni,
+    ]
+    assert result["written"] is True and result["count"] == len(expected) and result["left_out"] == 0
+    links = read(tmp_path, LINKS_NAME)
+    assert links.splitlines() == expected
+    assert base64.b64decode(read(tmp_path, BASE64_NAME)).decode() == links

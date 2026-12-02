@@ -13,7 +13,7 @@ import aiohttp
 from nodesieve.constants import PROJECT_ROOT, SUB_CACHE_DIR
 from nodesieve.files import write_atomic
 from nodesieve.logging import ErrorTracker, log
-from nodesieve.parsers.base import is_header_node, node_key
+from nodesieve.parsers.base import has_excluded_emoji, is_header_node, node_key, normalize_excluded_emojis
 from nodesieve.parsers.hysteria2 import HYSTERIA2_SCHEMES, parse_hysteria2
 
 
@@ -34,6 +34,7 @@ class NodeFetcher:
         self.supported_protos = {"vless", "trojan", *HYSTERIA2_SCHEMES}
         if config.get("routing", {}).get("enabled", False):
             self.supported_protos.add("ss")
+        self.excluded_emojis = normalize_excluded_emojis(config.get("excluded_emojis"))
 
     async def fetch_all(self) -> Tuple[List[str], Dict[str, str]]:
         """Download configured subscriptions concurrently and deduplicate their nodes."""
@@ -42,6 +43,7 @@ class NodeFetcher:
 
         all_nodes: List[str] = []
         node_to_url: Dict[str, str] = {}
+        excluded_count = 0
         if subs:
             connector = aiohttp.TCPConnector(ssl=False)
             async with aiohttp.ClientSession(connector=connector, headers={"User-Agent": "v2rayN/6.31"}) as session:
@@ -51,10 +53,16 @@ class NodeFetcher:
                         for n in nodes:
                             if is_header_node(n):
                                 continue
+                            if has_excluded_emoji(n, self.excluded_emojis):
+                                excluded_count += 1
+                                continue
                             node_to_url.setdefault(n, url)
                             all_nodes.append(n)
         else:
             log.info("[-] No remote subscriptions configured.")
+
+        if excluded_count:
+            log.info(f"[*] Filtered out {excluded_count} node(s) matching excluded emojis ({', '.join(self.excluded_emojis)}).")
 
         unique_nodes, seen = [], set()
         for node in all_nodes:

@@ -10,6 +10,7 @@ from typing import List, NoReturn, Optional
 from nodesieve.config import ConfigManager
 from nodesieve.constants import CRASHED_LOG_FILE, DEFAULT_CONFIG, PROJECT_ROOT
 from nodesieve.logging import log
+from nodesieve.parsers.base import normalize_excluded_emojis
 from nodesieve.routing import normalize_routing
 from nodesieve.services import format_service_list, normalize_services
 from nodesieve.ui.dashboard import VPNDashboard
@@ -38,6 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated exit country codes to allow (e.g. 'US,DE'). Blank for all.")
     add("--services", "--required-services", dest="required_services", action="append",
         help="Comma-separated services each node must reach (e.g. 'openai,claude,https://example.com'). Blank for none; see --list-services.")
+    add("--exclude-emoji", "--exclude-emojis", "--excluded-emojis", dest="excluded_emojis", action="append",
+        help="Comma-separated emojis in node names to exclude (e.g. '⭐,🔥'). Blank for none.")
     add("--list-services", action="store_true", help="List built-in service checks and exit.")
     add("--speedtest-timeout", dest="speedtest_timeout", type=int, help="Per-node speedtest timeout in seconds.")
     add("--min-speed-percent", type=float, metavar="PERCENT",
@@ -120,6 +123,13 @@ def main(argv: Optional[List[str]] = None) -> None:
         raw_services = [item.strip() for chunk in args.required_services for item in chunk.split(",") if item.strip()]
         try:
             config["required_services"] = normalize_services(raw_services)
+        except ValueError as exc:
+            _die(str(exc))
+
+    if args.excluded_emojis is not None:
+        raw_emojis = [item.strip(" \t") for chunk in args.excluded_emojis for item in chunk.split(",") if item.strip(" \t")]
+        try:
+            config["excluded_emojis"] = normalize_excluded_emojis(raw_emojis)
         except ValueError as exc:
             _die(str(exc))
 

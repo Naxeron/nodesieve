@@ -7,6 +7,8 @@ from nodesieve.parsers.base import (
     extract_node_protocol,
     format_descriptive_node_name,
     get_flag_emoji,
+    has_excluded_emoji,
+    normalize_excluded_emojis,
 )
 
 
@@ -48,3 +50,39 @@ def test_format_descriptive_node_name_and_idempotency():
     ):
         res = format_descriptive_node_name(raw, "US", "United States", "1.2.3.4")
         assert res.startswith("[VLESS: MyServer]") and "United-States] 🇺🇸 United-States" not in res
+
+
+def test_normalize_excluded_emojis_validation_and_deduplication():
+    assert normalize_excluded_emojis(None) == []
+    assert normalize_excluded_emojis([]) == []
+    assert normalize_excluded_emojis([" ⭐ ", "⭐️", "🔥", "🇺🇸", "1️⃣", "🏴‍☠️", "ℹ️", "⁉️", "👍🏽", "👨‍💻", "★"]) == [
+        "⭐", "🔥", "🇺🇸", "1️⃣", "🏴‍☠️", "ℹ️", "⁉️", "👍🏽", "👨‍💻", "★",
+    ]
+    assert normalize_excluded_emojis(["⭐️", "⭐"]) == ["⭐️"]
+
+    for bad in ("⭐", 123, [1], [None], [""], ["   "], ["star"], [":star:"], ["VIP"],
+                ["1"], ["⭐ 🔥"], ["⭐\n"], ["\ufe0f"], ["\u200d"], ["\u20e3"]):
+        with pytest.raises(ValueError):
+            normalize_excluded_emojis(bad)
+
+
+def test_has_excluded_emoji_matching_and_unicode_edge_cases():
+    # Raw UTF-8, URL-encoded, and variation-selector symmetry (⭐ vs ⭐️, ⚠ vs ⚠️, 1️⃣ vs 1⃣).
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#⭐%20VIP", ["⭐"]) is True
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#%E2%AD%90%20VIP", ["⭐"]) is True
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#%E2%AD%90%EF%B8%8F%20VIP", ["⭐"]) is True
+    assert has_excluded_emoji("hy2://pw@host:443/#%E2%AD%90%20NL", ["⭐️"]) is True
+    assert has_excluded_emoji("trojan://pw@host:443#⚠%20Notice", ["⚠️"]) is True
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#1⃣%20Tier", ["1️⃣"]) is True
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#1%20Tier", ["1️⃣"]) is False
+
+    # Flag emojis match at valid regional-indicator boundaries only (never across adjacent flags).
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#🇺🇸%20US", ["🇺🇸"]) is True
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#🇩🇪🇺🇸%20Dual", ["🇺🇸"]) is True
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#🇷🇺🇸🇪%20Relay", ["🇺🇸"]) is False
+
+    # Non-matching, nameless, and empty filter lists.
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#US%20Standard", ["⭐"]) is False
+    assert has_excluded_emoji("vless://u@1.2.3.4:443", ["⭐"]) is False
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#", ["⭐"]) is False
+    assert has_excluded_emoji("vless://u@1.2.3.4:443#⭐%20VIP", []) is False

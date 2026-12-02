@@ -2,13 +2,16 @@
 
 import base64
 import re
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
+import unicodedata
 from urllib.parse import parse_qs, quote, unquote
 
 from nodesieve.parsers.hysteria2 import HYSTERIA2_SCHEMES, parse_hysteria2
 
 SHARE_SCHEMES = frozenset(("vless", "trojan", "ss", *HYSTERIA2_SCHEMES))
 _FLAG_TAIL = re.compile(r"\s*[\U0001F1E6-\U0001F1FF]{2}.*$")
+_NON_SYMBOL_EMOJIS = frozenset((0x203C, 0x2049, 0x2139, 0x3030, 0x303D))
+_KEYCAP_BASES = frozenset("0123456789#*")
 
 
 def b64decode_str(text: str) -> str:
@@ -73,6 +76,95 @@ def is_header_node(node_uri: str) -> bool:
     """True for subscription section dividers / auto-select placeholders."""
     name = get_node_name(node_uri)
     return "Авто" in name or "⬇" in name
+
+
+def _emoji_match_key(text: str) -> str:
+    return unicodedata.normalize("NFC", text).replace("\ufe0f", "").replace("\ufe0e", "")
+
+
+def _is_regional_indicator(ch: str) -> bool:
+    return 0x1F1E6 <= ord(ch) <= 0x1F1FF
+
+
+def _is_valid_emoji(token: str) -> bool:
+    if not token or any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in token):
+        return False
+    has_base = False
+    i, n = 0, len(token)
+    while i < n:
+        ch = token[i]
+        cp = ord(ch)
+        if ch in _KEYCAP_BASES:
+            if i + 1 < n and token[i + 1] == "\u20e3":
+                has_base = True
+                i += 2
+                continue
+            if i + 2 < n and token[i + 1] in ("\ufe0e", "\ufe0f") and token[i + 2] == "\u20e3":
+                has_base = True
+                i += 3
+                continue
+            return False
+        if cp in (0xFE0E, 0xFE0F, 0x200D) or 0xE0020 <= cp <= 0xE007F:
+            i += 1
+            continue
+        if (cp >= 0x80 and unicodedata.category(ch).startswith("S")) or 0x1F000 <= cp <= 0x1FAFF or cp in _NON_SYMBOL_EMOJIS:
+            has_base = True
+            i += 1
+            continue
+        return False
+    return has_base
+
+
+def normalize_excluded_emojis(raw: object) -> List[str]:
+    """Validate and deduplicate configured emojis (treating variation selectors as equivalent)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("excluded_emojis must be a list of emojis")
+    result: List[str] = []
+    seen_keys = set()
+    for item in raw:
+        if not isinstance(item, str):
+            raise ValueError("Each excluded emoji must be a non-empty string")
+        cleaned = item.strip()
+        if any(ord(c) < 32 or ord(c) == 127 for c in item) or not _is_valid_emoji(cleaned):
+            raise ValueError(
+                f"Invalid excluded emoji '{item}': pass emoji characters (comma-separated on the CLI, e.g. '⭐,🔥')."
+            )
+        key = _emoji_match_key(cleaned)
+        if key and key not in seen_keys:
+            seen_keys.add(key)
+            result.append(cleaned)
+    return result
+
+
+def _contains_emoji_key(normalized_name: str, key: str) -> bool:
+    if len(key) == 2 and _is_regional_indicator(key[0]) and _is_regional_indicator(key[1]):
+        run_len = 0
+        for idx, ch in enumerate(normalized_name):
+            if _is_regional_indicator(ch):
+                if run_len % 2 == 1 and normalized_name[idx - 1] == key[0] and ch == key[1]:
+                    return True
+                run_len += 1
+            else:
+                run_len = 0
+        return False
+    return key in normalized_name
+
+
+def has_excluded_emoji(node_uri: str, excluded_emojis: Sequence[str]) -> bool:
+    """True when the decoded node name contains any configured excluded emoji."""
+    if not excluded_emojis or "#" not in node_uri:
+        return False
+    name = unquote(node_uri.split("#", 1)[1])
+    if not name:
+        return False
+    norm_name = _emoji_match_key(name)
+    for emoji in excluded_emojis:
+        key = _emoji_match_key(emoji.strip())
+        if key and _contains_emoji_key(norm_name, key):
+            return True
+    return False
 
 
 def extract_node_protocol(node_uri: str) -> str:

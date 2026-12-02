@@ -54,11 +54,13 @@ class ConfigManager:
 
     @classmethod
     def _normalize_config(cls, config: Dict[str, Any]) -> None:
+        from nodesieve.parsers.base import normalize_excluded_emojis
         from nodesieve.routing import normalize_routing
         from nodesieve.services import normalize_services
 
         config["routing"] = normalize_routing(config.get("routing"))
         config["required_services"] = normalize_services(config.get("required_services"))
+        config["excluded_emojis"] = normalize_excluded_emojis(config.get("excluded_emojis"))
         if not isinstance(config.get("subscriptions"), list):
             config["subscriptions"] = []
         allowed = config.get("allowed_countries", [])
@@ -84,4 +86,4 @@ class ConfigManager:
     def save(cls, config: Dict[str, Any], path: str = CONFIG_FILE) -> None:
         cls._normalize_config(config)
         with open(path, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=4)
+            json.dump(config, f, indent=4, ensure_ascii=False)

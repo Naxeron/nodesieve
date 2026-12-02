@@ -8,7 +8,7 @@ ones as a subscription feed. On OpenWrt the checks run directly on the router th
 own connection. The same pipeline runs locally on a computer or in Termux on Android.
 
 ```
-[Raw Subscriptions] (failed or empty download falls back to last good copy in sub_cache/)
+[Raw Subscriptions] (failed or empty download falls back to last good copy in sub_cache/; drops headers & excluded_emojis)
        │
        ▼
 [Phase 0: TCP Reachability Filter] (raw TCP connect, timeout 1.5s; Hysteria 2 skips to Phase 1 QUIC)
@@ -37,7 +37,7 @@ own connection. The same pipeline runs locally on a computer or in Termux on And
 
 ### `NodeTester` ↔ `dashboard.py`
 - `async_check_tcp_node(node, timeout=1.5) -> Optional[str]`: Phase 0 TCP ping; valid Hysteria 2 links pass through to Phase 1 QUIC.
-- `check_link(node) -> Optional[str]` / `speedtest_link(node) -> Optional[str]`: Link Xray should serve (normalizing VLESS `encryption=none`), or `None` when filtered out before Xray.
+- `check_link(node) -> Optional[str]` / `speedtest_link(node) -> Optional[str]`: Link Xray should serve (normalizing VLESS `encryption=none`), or `None` when filtered out before Xray (`check_link` and `async_check_tcp_node` also enforce header and `excluded_emojis` filters).
 - `test_node_full(idx, node, endpoint=None) -> Optional[Tuple[str, float, str]]`: Phase 1 exit IP, leak, and country/GeoIP check through `endpoint` (shared Xray) or a single-node `CoreRunner`. Calls `ensure_alive()` before attributing failures to a node, raising `CoreInstanceLost(retry=True)` when a shared instance exited.
 - `speedtest_node(idx, node, timeout, endpoint=None) -> Optional[Tuple[str, float]]`: Phase 2 sustained throughput check returning `(relabelled_node, bytes_per_second)`.
 - `fetch_location(base_port, ipv4_ip, ipv6_ip) -> dict`: Runs `location.probe_location` through the node's listener (up to 6 nodes concurrently).

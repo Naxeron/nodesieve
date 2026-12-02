@@ -70,7 +70,7 @@ DNS automatically uses Android's resolver, and concurrency is capped at 64 nodes
 
 ## How scans work
 
-1. **Fetch & cache** — downloads subscriptions (falling back to the last good copy in `sub_cache/` if a fetch fails).
+1. **Fetch & cache** — downloads subscriptions (falling back to the last good copy in `sub_cache/` if a fetch fails) and filters out section dividers and any nodes matching `--exclude-emoji` / `excluded_emojis`.
 2. **Reachability** — fast TCP ping filter (Hysteria 2 skips TCP and goes straight to QUIC in Xray).
 3. **Exit IP, country & service check** — tests nodes in batches of up to 32 per local Xray instance, dropping dead nodes, real-IP leaks, disallowed countries, and (when configured via `--services` / `required_services`) nodes blocked by required services.
 4. **Rank & publish** — writes the feed atomically; if a scan finds nothing, the previous feed stays untouched.
@@ -95,6 +95,7 @@ Settings live in `nodesieve_config.json` (git-ignored; inspect with `--show-conf
 
 Useful config keys:
 - `allowed_countries` — list of allowed two-letter exit country codes in speed mode (CLI: `--countries US,DE`).
+- `excluded_emojis` — list of emojis to filter out by node name before testing in both speed and location modes (CLI: `--exclude-emoji ⭐,🔥`).
 - `required_services` — list of built-in service names (e.g. `openai`, `claude`, `gemini`, `google-search`, `netflix`, `spotify`, `disney-plus`, `reddit`, `youtube-premium`) and/or custom `http(s)://` URLs each node must reach without blocking in both speed and location modes (CLI: `--services openai,claude,https://example.com`; run `--list-services` for all built-in checks).
 - `feed_dir` — output directory (default `feed/`; writes `0644` when world-traversable for `uhttpd`, otherwise `0600`).
 - `feed_formats` — subset of `["links", "base64"]` to write.

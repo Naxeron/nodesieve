@@ -71,6 +71,30 @@ class TestFreshOnDemandFetcher(unittest.TestCase):
         nodes = asyncio.run(fetcher._process_url(mock_session, "https://example.com/sub"))
         self.assertEqual(len(nodes), 2)
 
+    def test_fetch_all_filters_excluded_emojis_before_deduplication(self):
+        star_node = "vless://uuid@1.1.1.1:443#%E2%AD%90%20VIP%20US"
+        star_vs16 = "hy2://pw@2.2.2.2:443/#%E2%AD%90%EF%B8%8F%20Premium"
+        shared_star = "vless://uuid@3.3.3.3:443#⭐%20Shadow"
+        shared_plain = "vless://uuid@3.3.3.3:443#Regular%20DE"
+        clean_node = "trojan://pw@4.4.4.4:443#🔥%20Fast"
+        kept_node = "vless://uuid@5.5.5.5:443#NL%20Standard"
+
+        fetcher = NodeFetcher({
+            "subscriptions": ["https://example.com/sub1"],
+            "excluded_emojis": ["⭐", "🔥"],
+        })
+
+        async def mock_process(session, url):
+            return [star_node, star_vs16, shared_star, shared_plain, clean_node, kept_node]
+
+        fetcher._process_url = mock_process
+        with self.assertLogs("nodesieve", "INFO") as logs:
+            nodes, sources = asyncio.run(fetcher.fetch_all())
+
+        self.assertEqual(nodes, [shared_plain, kept_node])
+        self.assertEqual(set(sources), {shared_plain, kept_node})
+        self.assertTrue(any("Filtered out 4 node(s) matching excluded emojis (⭐, 🔥)" in line for line in logs.output))
+
 
 if __name__ == "__main__":
     unittest.main()

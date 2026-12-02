@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime
+import ipaddress
 import os
 from pathlib import Path
 import stat
 import subprocess
 from typing import Iterable, Optional
+from urllib.parse import parse_qs, unquote_plus
 
 from nodesieve.constants import PROJECT_ROOT
 from nodesieve.files import write_atomic
@@ -48,6 +50,39 @@ def _write_if_changed(path: Path, text: str, mode: int) -> None:
     write_atomic(path, text, mode)
 
 
+def _is_ip_literal(value: str) -> bool:
+    candidate = value.strip()
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+    try:
+        ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    return True
+
+
+def _strip_ip_sni(link: str) -> str:
+    """Strip IP-literal sni query parameters from exported VLESS/Reality links."""
+    core, hash_sep, fragment = link.partition("#")
+    base, q_sep, query_text = core.partition("?")
+    if not q_sep or base.partition("://")[0].lower() != "vless":
+        return link
+    query = parse_qs(query_text, keep_blank_values=True)
+    if query.get("security", [""])[0].lower() != "reality":
+        return link
+    sni_values = query.get("sni")
+    if not sni_values or not any(_is_ip_literal(value) for value in sni_values):
+        return link
+    parts = []
+    for part in query_text.split("&"):
+        raw_key, eq, raw_val = part.partition("=")
+        if unquote_plus(raw_key) == "sni" and _is_ip_literal(unquote_plus(raw_val) if eq else ""):
+            continue
+        parts.append(part)
+    rebuilt = f"{base}?{'&'.join(parts)}" if parts else base
+    return f"{rebuilt}{hash_sep}{fragment}"
+
+
 def write_feed(nodes: Iterable, config: dict) -> dict:
     """Replace feed files with deduplicated Xray-supported share links; no-op when empty."""
     links: list[str] = []
@@ -55,7 +90,11 @@ def write_feed(nodes: Iterable, config: dict) -> dict:
     left_out = 0
     for node in nodes:
         link = normalize_share_link(node)
-        if not link or node_url_to_xray_outbound(link.partition("#")[0]) is None:
+        if not link:
+            left_out += 1
+            continue
+        link = _strip_ip_sni(link)
+        if node_url_to_xray_outbound(link.partition("#")[0]) is None:
             left_out += 1
             continue
         core = node_key(link)

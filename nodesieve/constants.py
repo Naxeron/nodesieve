@@ -20,6 +20,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "tcp_workers": 128,
     "allowed_countries": [],
     "required_services": [],
+    "excluded_emojis": [],
     "speedtest_timeout": 45,
     "min_speed_percent": 50,
     "mem_per_worker": 8,

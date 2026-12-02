@@ -171,3 +171,43 @@ class TestFetchAllWithLocalServer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((nodes, src[NODE_A], src[NODE_C]), ([NODE_A, NODE_B, NODE_C], flaky_url, steady_url))
         await self.server.close()
         self.assertEqual((await fetcher.fetch_all())[0], [NODE_A, NODE_B, NODE_C])
+
+    async def test_excluded_emojis_preserves_cache_and_reapplies_on_fallback(self):
+        star_node = "vless://uuid-star@9.9.9.9:443#%E2%AD%90%20Star"
+        plain_node = "vless://uuid-plain@8.8.8.8:443#Plain"
+        payloads = [_payload(plain_node), _payload(star_node)]
+        index = [0]
+
+        async def changing(request):
+            if self.flaky_status != 200:
+                return web.Response(status=self.flaky_status, text="err")
+            return web.Response(body=payloads[index[0]])
+
+        app = web.Application()
+        app.router.add_get("/changing", changing)
+        server = TestServer(app)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        url = str(server.make_url("/changing"))
+
+        # First fetch populates cache with plain_node.
+        f1 = NodeFetcher({"subscriptions": [url]})
+        f1.cache_dir = self.cache_dir
+        self.assertEqual((await f1.fetch_all())[0], [plain_node])
+
+        # Second fetch returns only star_node while ⭐ is excluded: fresh payload updates cache instead of falling back.
+        index[0] = 1
+        f2 = NodeFetcher({"subscriptions": [url], "excluded_emojis": ["⭐"]})
+        f2.cache_dir = self.cache_dir
+        self.assertEqual((await f2.fetch_all())[0], [])
+
+        # On subsequent outage without ⭐ excluded, cached fresh star_node is immediately available.
+        self.flaky_status = 503
+        f3 = NodeFetcher({"subscriptions": [url]})
+        f3.cache_dir = self.cache_dir
+        self.assertEqual((await f3.fetch_all())[0], [star_node])
+
+        # Re-enabling ⭐ exclusion on the cached payload filters it out again.
+        f4 = NodeFetcher({"subscriptions": [url], "excluded_emojis": ["⭐️"]})
+        f4.cache_dir = self.cache_dir
+        self.assertEqual((await f4.fetch_all())[0], [])

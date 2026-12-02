@@ -14,6 +14,7 @@ from nodesieve.core.limits import NODES_PER_INSTANCE, ResourceLimits
 from nodesieve.core.tester import NodeTester, TRACE_URL_IPV4, parse_cf_trace
 from nodesieve.feed import feed_server_keys, feed_status, run_feed_command, write_feed
 from nodesieve.logging import ErrorTracker, log, update_progress
+from nodesieve.parsers.base import normalize_excluded_emojis
 from nodesieve.routing import normalize_routing, select_main_pool, write_routing_report
 
 
@@ -74,6 +75,8 @@ class VPNDashboard:
             except (ValueError, TypeError):
                 self.config["workers"] = max_safe
 
+        if excluded_emojis := normalize_excluded_emojis(self.config.get("excluded_emojis")):
+            log.info(f"[*] Excluded emojis filter: {', '.join(excluded_emojis)}")
         real_ip = await self._get_real_ip()
         all_nodes, _ = await NodeFetcher(self.config).fetch_all()
         if not all_nodes:

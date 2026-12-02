@@ -27,11 +27,13 @@ def test_parser_defaults_and_overrides():
     args = build_parser().parse_args([
         "check", "--workers", "64", "--tcp-workers", "256", "--countries", "US,GB,DE",
         "--services", "openai,claude", "--services", "https://example.com",
+        "--exclude-emoji", "⭐,🔥", "--excluded-emojis", "💎",
         "--speedtest-timeout", "15", "--rank-by", "location", "--output-dir", "out",
     ])
     assert (args.workers, args.tcp_workers, args.allowed_countries, args.required_services,
-            args.speedtest_timeout, args.rank_by, args.routing_output_dir) == (
-        "64", 256, "US,GB,DE", ["openai,claude", "https://example.com"], 15, "location", "out")
+            args.excluded_emojis, args.speedtest_timeout, args.rank_by, args.routing_output_dir) == (
+        "64", 256, "US,GB,DE", ["openai,claude", "https://example.com"],
+        ["⭐,🔥", "💎"], 15, "location", "out")
 
 
 @pytest.mark.parametrize("argv", [
@@ -98,6 +100,9 @@ def test_subscription_management_flags(tmp_path):
     ["--list-services", "--dry-run"],
     ["--services", "not-a-service"],
     ["--services", "ftp://example.com"],
+    ["--exclude-emoji", "star"],
+    ["--exclude-emoji", "⭐ 🔥"],
+    ["--exclude-emoji", "\ufe0f"],
     ["--workers", "0"], ["--workers", "-5"], ["--workers", "invalid"],
     ["--tcp-workers", "0"], ["--tcp-workers", "-10"],
     ["--speedtest-timeout", "0"], ["--speedtest-timeout", "-3"],
@@ -162,6 +167,27 @@ def test_cli_services_override_clear_and_list_services(tmp_path):
     assert dash.call_args.kwargs["config"]["required_services"] == []
 
     cfg.write_text(json.dumps({"required_services": ["bogus"]}))
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash:
+        assert _run_exit(["--config-file", str(cfg), "check"]) == 1
+        dash.assert_not_called()
+
+
+def test_cli_excluded_emojis_override_clear_and_validation(tmp_path):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"excluded_emojis": ["⭐"]}, ensure_ascii=False), encoding="utf-8")
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash, patch("sys.stdout", new_callable=io.StringIO) as out:
+        assert _run_exit(["--config-file", str(cfg), "config", "--exclude-emojis", "⭐,⭐️,🔥"]) == 0
+    dash.assert_not_called()
+    assert json.loads(out.getvalue())["excluded_emojis"] == ["⭐", "🔥"]
+    assert json.loads(cfg.read_text(encoding="utf-8"))["excluded_emojis"] == ["⭐"]
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash:
+        dash.return_value.run_pipeline_async = AsyncMock(return_value=True)
+        main(["--config-file", str(cfg), "check", "--exclude-emoji", ""])
+    assert dash.call_args.kwargs["config"]["excluded_emojis"] == []
+
+    cfg.write_text(json.dumps({"excluded_emojis": ["not-emoji"]}), encoding="utf-8")
     with patch("nodesieve.ui.cli.VPNDashboard") as dash:
         assert _run_exit(["--config-file", str(cfg), "check"]) == 1
         dash.assert_not_called()
