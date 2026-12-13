@@ -186,6 +186,50 @@ def test_speedtest_sustained_warmup_early_stop_and_stall_penalty():
     runner.ensure_alive.assert_awaited()
 
 
+def test_speedtest_falls_back_through_urls_on_403_and_timeout():
+    node = "vless://11111111-1111-4111-8111-111111111111@198.51.100.219:443?security=tls&sni=example.com#RU"
+    chunk = b"0" * 131072
+    clock = [0.0]
+
+    class TimeoutStream:
+        async def iter_chunked(self, size):
+            if False:
+                yield chunk
+            raise asyncio.TimeoutError()
+
+    class GoodStream:
+        async def iter_chunked(self, size):
+            yield chunk
+            clock[0] = 0.50
+            yield chunk
+            for i in range(1, 81):
+                clock[0] = 0.50 + i / 80.0
+                yield chunk
+
+    runner = AsyncMock(proxy_url="http://127.0.0.1:12345", port=12345)
+    session = MagicMock()
+    session.get.side_effect = [
+        _Ctx(MagicMock(status=403, content=MagicMock())),
+        _Ctx(MagicMock(status=200, content=TimeoutStream())),
+        _Ctx(MagicMock(status=200, content=GoodStream())),
+    ]
+
+    async def run():
+        with patch("nodesieve.core.tester.CoreRunner", return_value=_Ctx(runner)), \
+                patch("aiohttp.ClientSession", return_value=_Ctx(session)), \
+                patch("nodesieve.core.tester.time.perf_counter", side_effect=lambda: clock[0]):
+            return await _tester().speedtest_node(1, node, timeout=45)
+
+    res = asyncio.run(run())
+    assert res is not None
+    assert res[1] / 1048576 == pytest.approx(10.0, abs=0.2)
+    assert [call.args[0] for call in session.get.call_args_list] == [
+        "https://speed.cloudflare.com/__down?bytes=100000000",
+        "http://proof.ovh.net/files/100Mb.dat",
+        "https://speedtest.selectel.ru/100MB",
+    ]
+
+
 def test_full_check_qualifies_dual_stack_and_drops_dead_leaks_and_blocked():
     node = "vless://uuid@198.51.100.7:443#Primary"
     res, t = _full_check(node, [("203.0.113.10", "US", 25.0), (None, None, 99999.0)])

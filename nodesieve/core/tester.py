@@ -28,6 +28,7 @@ TRACE_URL_IPV6 = "https://[2606:4700:4700::1111]/cdn-cgi/trace"
 SPEEDTEST_URLS = (
     "https://speed.cloudflare.com/__down?bytes=100000000",
     "http://proof.ovh.net/files/100Mb.dat",
+    "https://speedtest.selectel.ru/100MB",
 )
 SPEEDTEST_MAX_DURATION = 6.0
 SPEEDTEST_WARMUP_SECONDS = 0.5
