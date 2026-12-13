@@ -63,10 +63,13 @@ class ConfigManager:
         config["excluded_emojis"] = normalize_excluded_emojis(config.get("excluded_emojis"))
         if not isinstance(config.get("subscriptions"), list):
             config["subscriptions"] = []
-        allowed = config.get("allowed_countries", [])
-        config["allowed_countries"] = (
-            [str(c).strip().upper() for c in allowed if str(c).strip()] if isinstance(allowed, list) else []
-        )
+        for key in ("allowed_countries", "excluded_countries"):
+            countries = config.get(key, [])
+            config[key] = (
+                list(dict.fromkeys(str(c).strip().upper() for c in countries if c is not None and str(c).strip()))
+                if isinstance(countries, list)
+                else []
+            )
         _coerce_num(config, "speedtest_timeout", int)
         _coerce_num(config, "min_speed_percent", float, 0, 100)
         _coerce_num(config, "tcp_workers", int)

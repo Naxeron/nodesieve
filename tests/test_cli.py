@@ -26,13 +26,15 @@ def test_parser_defaults_and_overrides():
 
     args = build_parser().parse_args([
         "check", "--workers", "64", "--tcp-workers", "256", "--countries", "US,GB,DE",
+        "--exclude-countries", "RU,CN", "--excluded-countries", "IR",
         "--services", "openai,claude", "--services", "https://example.com",
         "--exclude-emoji", "⭐,🔥", "--excluded-emojis", "💎",
         "--speedtest-timeout", "15", "--rank-by", "location", "--output-dir", "out",
     ])
-    assert (args.workers, args.tcp_workers, args.allowed_countries, args.required_services,
-            args.excluded_emojis, args.speedtest_timeout, args.rank_by, args.routing_output_dir) == (
-        "64", 256, "US,GB,DE", ["openai,claude", "https://example.com"],
+    assert (args.workers, args.tcp_workers, args.allowed_countries, args.excluded_countries,
+            args.required_services, args.excluded_emojis, args.speedtest_timeout, args.rank_by,
+            args.routing_output_dir) == (
+        "64", 256, "US,GB,DE", ["RU,CN", "IR"], ["openai,claude", "https://example.com"],
         ["⭐,🔥", "💎"], 15, "location", "out")
 
 
@@ -191,3 +193,19 @@ def test_cli_excluded_emojis_override_clear_and_validation(tmp_path):
     with patch("nodesieve.ui.cli.VPNDashboard") as dash:
         assert _run_exit(["--config-file", str(cfg), "check"]) == 1
         dash.assert_not_called()
+
+
+def test_cli_excluded_countries_override_and_clear(tmp_path):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"excluded_countries": ["RU"]}), encoding="utf-8")
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash, patch("sys.stdout", new_callable=io.StringIO) as out:
+        assert _run_exit(["--config-file", str(cfg), "config", "--exclude-countries", "cn,ru,CN"]) == 0
+    dash.assert_not_called()
+    assert json.loads(out.getvalue())["excluded_countries"] == ["CN", "RU"]
+    assert json.loads(cfg.read_text(encoding="utf-8"))["excluded_countries"] == ["RU"]
+
+    with patch("nodesieve.ui.cli.VPNDashboard") as dash:
+        dash.return_value.run_pipeline_async = AsyncMock(return_value=True)
+        main(["--config-file", str(cfg), "check", "--exclude-countries", ""])
+    assert dash.call_args.kwargs["config"]["excluded_countries"] == []

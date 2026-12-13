@@ -81,7 +81,7 @@ Both modes publish the same `links.txt` / `links-base64.txt` feed (usable by Ste
 
 | Mode | How it qualifies & ranks | Notes |
 |---|---|---|
-| `--rank-by speed` *(default)* | Cloudflare exit country (blocks `RU, BY, CN, IR, KP, SY, CU`; optional `--countries`), then **sequential speedtest** | Keeps up to 30 nodes ≥ `min_speed_percent` (default `50%`) of fastest. Downloads up to 100 MB per working node. |
+| `--rank-by speed` *(default)* | Cloudflare exit country (optional `--countries` / `--exclude-countries`), then **sequential speedtest** | Keeps up to 30 nodes ≥ `min_speed_percent` (default `50%`) of fastest. Downloads up to 100 MB per working node. |
 | `--rank-by location` *(or set `routing.enabled` in config)* | **14-provider GeoIP consensus** per IP family; skips speedtest | Requires ≥60% country agreement and ≥3 votes per IP family outside excluded countries (configured under `routing.main`, see [examples/steer-routing.json](examples/steer-routing.json)). Keeps all qualifying nodes ranked by agreement, votes, and latency; writes a redacted report to `steer-output/routing-report.json`. |
 
 ## Subscription feed & settings
@@ -95,6 +95,7 @@ Settings live in `nodesieve_config.json` (git-ignored; inspect with `--show-conf
 
 Useful config keys:
 - `allowed_countries` — list of allowed two-letter exit country codes in speed mode (CLI: `--countries US,DE`).
+- `excluded_countries` — list of excluded two-letter exit country codes in speed mode (default `[]`; CLI: `--exclude-countries RU,CN`).
 - `excluded_emojis` — list of emojis to filter out by node name before testing in both speed and location modes (CLI: `--exclude-emoji ⭐,🔥`).
 - `required_services` — list of built-in service names (e.g. `openai`, `claude`, `gemini`, `google-search`, `netflix`, `spotify`, `disney-plus`, `reddit`, `youtube-premium`) and/or custom `http(s)://` URLs each node must reach without blocking in both speed and location modes (CLI: `--services openai,claude,https://example.com`; run `--list-services` for all built-in checks).
 - `feed_dir` — output directory (default `feed/`; writes `0644` when world-traversable for `uhttpd`, otherwise `0600`).

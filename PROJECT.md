@@ -17,7 +17,7 @@ own connection. The same pipeline runs locally on a computer or in Termux on And
 [Phase 1: IP Check] (local Xray instances, up to 32 nodes each, one mixed listener per node)
        ├── Exit IPv4/IPv6, country and latency via Cloudflare trace
        ├── Drop: no outbound connectivity, exit IP equal to host's real IP (leak)
-       ├── Speed mode: reject RU/BY/CN/IR/KP/SY/CU exits, apply allowed_countries
+       ├── Speed mode: apply excluded_countries and allowed_countries
        ├── Location mode: GeoIP consensus of 14 providers per IP family (location.py) against routing.main
        └── Optional service filter (both modes): probe required_services through node proxy (services.py); drop on block/failure
        │
@@ -64,7 +64,7 @@ own connection. The same pipeline runs locally on a computer or in Termux on And
 nodesieve/
 ├── __main__.py          # Entry point: python -m nodesieve
 ├── config.py            # Settings load/save/normalization (nodesieve_config.json)
-├── constants.py         # Defaults, paths, geoblocked exit countries
+├── constants.py         # Defaults and file paths
 ├── feed.py              # Subscription feed (links.txt, links-base64.txt) and feed_command
 ├── files.py             # Atomic writes with explicit permissions
 ├── geo.py               # Country code to name lookup with offline fallback

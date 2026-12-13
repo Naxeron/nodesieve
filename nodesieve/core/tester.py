@@ -4,10 +4,9 @@ import asyncio
 import re
 import time
 import urllib.parse
-from typing import Optional, Sequence, Set, Tuple
+from typing import Optional, Sequence, Tuple
 import aiohttp
 
-from nodesieve.constants import GEOBLOCKED_REGIONS
 from nodesieve.core.batch import CoreInstanceLost, CoreRunner, NodeEndpoint
 from nodesieve.geo import GeolocationService
 from nodesieve.location import probe_location
@@ -86,8 +85,6 @@ def _diagnose_no_connectivity(
 
 class NodeTester:
     """Runs TCP reachability, exit IP/location checks, and speedtests on proxy nodes."""
-
-    BLOCKED_REGIONS: Set[str] = GEOBLOCKED_REGIONS
 
     def __init__(self, config: dict, total_nodes: int = 0, real_ip: Optional[str] = None):
         self.config = config
@@ -266,11 +263,20 @@ class NodeTester:
                         await drop("Could not determine node location", "Could not determine node location")
                         return None
                     locs = [c for c in (country_code, ipv4_loc, ipv6_loc) if c]
-                    allowed = {c.upper() for c in self.config.get("allowed_countries", [])}
-                    blocked = next((c for c in locs if c in self.BLOCKED_REGIONS), None)
+                    allowed = {
+                        str(c).strip().upper()
+                        for c in self.config.get("allowed_countries", [])
+                        if c is not None and str(c).strip()
+                    }
+                    excluded = {
+                        str(c).strip().upper()
+                        for c in self.config.get("excluded_countries", [])
+                        if c is not None and str(c).strip()
+                    }
+                    blocked = next((c for c in locs if c in excluded), None)
                     disallowed = next((c for c in locs if allowed and c not in allowed), None)
                     if blocked or disallowed:
-                        reason = f"Geo-blocked region ({blocked})" if blocked else f"Location not allowed ({disallowed})"
+                        reason = f"Location excluded ({blocked})" if blocked else f"Location not allowed ({disallowed})"
                         await drop(reason, reason, country_code=country_code)
                         return None
 

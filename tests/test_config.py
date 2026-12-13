@@ -12,11 +12,14 @@ def test_load_default_and_round_trip(tmp_path):
     cfg = ConfigManager.load(str(tmp_path / "missing.json"))
     assert cfg["tcp_workers"] == DEFAULT_CONFIG["tcp_workers"]
     assert cfg["speedtest_timeout"] == DEFAULT_CONFIG["speedtest_timeout"]
+    assert cfg["allowed_countries"] == []
+    assert cfg["excluded_countries"] == []
     assert cfg["excluded_emojis"] == []
 
     cfg_file = str(tmp_path / "config.json")
     ConfigManager.save({"subscriptions": ["https://example.com/sub.txt"], "tcp_workers": 256,
-                        "allowed_countries": ["us", "de"],
+                        "allowed_countries": ["us", "de", "US"],
+                        "excluded_countries": [" ru ", "CN", "RU", ""],
                         "required_services": ["ChatGPT", "anthropic", "https://example.com/ok"],
                         "excluded_emojis": ["⭐", "⭐️", "🔥"]}, cfg_file)
     assert "⭐" in Path(cfg_file).read_text(encoding="utf-8")
@@ -24,6 +27,7 @@ def test_load_default_and_round_trip(tmp_path):
     assert loaded["subscriptions"] == ["https://example.com/sub.txt"]
     assert loaded["tcp_workers"] == 256
     assert loaded["allowed_countries"] == ["US", "DE"]
+    assert loaded["excluded_countries"] == ["RU", "CN"]
     assert loaded["required_services"] == ["openai", "claude", "https://example.com/ok"]
     assert loaded["excluded_emojis"] == ["⭐", "🔥"]
 

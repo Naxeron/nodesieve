@@ -207,14 +207,26 @@ def test_full_check_qualifies_dual_stack_and_drops_dead_leaks_and_blocked():
                                    tester=NodeTester({"allowed_countries": ["US"]}, 1, "203.0.113.10"))
     assert leak_res is None and t_leak.node_metadata[node]["reason"] == "Proxy leaks real IP"
 
-    # Blocked or disallowed countries (including IPv6 blocked behind allowed IPv4).
-    for traces, reason in (
-        ([("203.0.113.10", "RU", 25.0), (None, None, 99999.0)], "Geo-blocked region (RU)"),
-        ([("203.0.113.10", "FR", 25.0), (None, None, 99999.0)], "Location not allowed (FR)"),
-        ([("203.0.113.10", "US", 25.0), ("2001:db8::1", "CN", 30.0)], "Geo-blocked region (CN)"),
-        ([("198.51.100.1", None, 25.0), (None, None, 99999.0)], "Could not determine node location"),
+    # No regions are hardcoded-blocked when allowed_countries and excluded_countries are empty.
+    ru_res, _ = _full_check(
+        node,
+        [("203.0.113.10", "RU", 25.0), (None, None, 99999.0)],
+        tester=NodeTester({"allowed_countries": [], "speedtest_timeout": 5}, total_nodes=1),
+        country_name="Russia",
+    )
+    assert ru_res is not None and urllib.parse.unquote(ru_res[0]).endswith("Russia | 203.0.113.10")
+
+    # Configured excluded_countries and allowed_countries (including IPv6 excluded behind allowed IPv4).
+    for traces, tester_override, reason in (
+        ([("203.0.113.10", "RU", 25.0), (None, None, 99999.0)], {}, "Location not allowed (RU)"),
+        ([("203.0.113.10", "FR", 25.0), (None, None, 99999.0)], {}, "Location not allowed (FR)"),
+        ([("203.0.113.10", "US", 25.0), ("2001:db8::1", "CN", 30.0)],
+         {"excluded_countries": ["cn"]}, "Location excluded (CN)"),
+        ([("203.0.113.10", "RU", 25.0), (None, None, 99999.0)],
+         {"allowed_countries": [], "excluded_countries": ["RU"]}, "Location excluded (RU)"),
+        ([("198.51.100.1", None, 25.0), (None, None, 99999.0)], {}, "Could not determine node location"),
     ):
-        r, t = _full_check(node, traces)
+        r, t = _full_check(node, traces, tester=_tester(**tester_override))
         assert r is None and t.node_metadata[node]["reason"] == reason
 
 
@@ -283,7 +295,7 @@ def test_full_check_service_filtering_in_speed_and_location_modes():
 
     # Country failure skips service probing completely.
     res, tester, check_svc, _ = asyncio.run(run_speed([("203.0.113.10", "RU", 25.0), (None, None, 99999.0)], ok_svc))
-    assert res is None and tester.node_metadata[node]["reason"] == "Geo-blocked region (RU)"
+    assert res is None and tester.node_metadata[node]["reason"] == "Location not allowed (RU)"
     check_svc.assert_not_awaited()
 
     # Location mode runs service checks after GeoIP consensus passes and skips when GeoIP fails.

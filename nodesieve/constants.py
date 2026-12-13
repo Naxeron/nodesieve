@@ -3,7 +3,7 @@
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Set
+from typing import Any, Dict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_FILE = "nodesieve_config.json"
@@ -19,6 +19,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "workers": "auto",
     "tcp_workers": 128,
     "allowed_countries": [],
+    "excluded_countries": [],
     "required_services": [],
     "excluded_emojis": [],
     "speedtest_timeout": 45,
@@ -28,5 +29,3 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "feed_formats": ["links", "base64"],
     "feed_command": "",
 }
-
-GEOBLOCKED_REGIONS: Set[str] = {"RU", "BY", "CN", "IR", "KP", "SY", "CU"}

@@ -36,7 +36,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("-w", "--workers", dest="workers", help="Concurrent HTTP workers (positive integer or 'auto').")
     add("--tcp-workers", dest="tcp_workers", type=int, help="Concurrent TCP ping workers.")
     add("-c", "--countries", "--allowed-countries", dest="allowed_countries",
-        help="Comma-separated exit country codes to allow (e.g. 'US,DE'). Blank for all.")
+        help="Comma-separated exit country codes to allow in speed mode (e.g. 'US,DE'). Blank for all.")
+    add("--exclude-countries", "--excluded-countries", dest="excluded_countries", action="append",
+        help="Comma-separated exit country codes to exclude in speed mode (e.g. 'RU,CN'). Blank for none.")
     add("--services", "--required-services", dest="required_services", action="append",
         help="Comma-separated services each node must reach (e.g. 'openai,claude,https://example.com'). Blank for none; see --list-services.")
     add("--exclude-emoji", "--exclude-emojis", "--excluded-emojis", dest="excluded_emojis", action="append",
@@ -133,6 +135,15 @@ def main(argv: Optional[List[str]] = None) -> None:
         except ValueError as exc:
             _die(str(exc))
 
+    if args.allowed_countries is not None:
+        config["allowed_countries"] = list(dict.fromkeys(
+            c.strip().upper() for c in args.allowed_countries.split(",") if c.strip()
+        ))
+
+    if args.excluded_countries is not None:
+        raw_excluded = [c.strip().upper() for chunk in args.excluded_countries for c in chunk.split(",") if c.strip()]
+        config["excluded_countries"] = list(dict.fromkeys(raw_excluded))
+
     if args.show_config or args.action == "config":
         print(json.dumps(config, indent=4, ensure_ascii=False))
         sys.exit(0)
@@ -160,9 +171,6 @@ def main(argv: Optional[List[str]] = None) -> None:
         if args.tcp_workers <= 0:
             _die("TCP workers must be a positive integer.")
         config["tcp_workers"] = args.tcp_workers
-
-    if args.allowed_countries is not None:
-        config["allowed_countries"] = [c.strip().upper() for c in args.allowed_countries.split(",") if c.strip()]
 
     if args.speedtest_timeout is not None:
         if args.speedtest_timeout <= 0:
